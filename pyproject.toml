@@ -1,0 +1,16 @@
+[project]
+name = "trimmer"
+version = "1.0.2"
+description = "A frontend for FFmpeg for batch processing of video files."
+readme = "readme.md"
+requires-python = ">=3.9"
+dependencies = [
+    "alive-progress",
+    "natsort",
+    "PyQt5",
+    "result",
+    "wmi; sys_platform == 'win32'",
+]
+
+[tool.uv]
+package = false
