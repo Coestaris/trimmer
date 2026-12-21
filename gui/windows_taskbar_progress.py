@@ -10,13 +10,15 @@ import platform
 import logging
 
 from PyQt5 import QtWidgets
-from PyQt5.QtWinExtras import QWinTaskbarButton
 
 logger = logging.getLogger(__name__)
 
 
 class WindowsTaskbarProgressDummy:
     __single_instance = None
+
+    def __init__(self, main_window):
+        pass
 
     def set_progress(self, value: int):
         pass
@@ -29,6 +31,8 @@ class WindowsTaskbarProgressDummy:
         return None
 
 if platform.system() == 'Windows':
+    from PyQt5.QtWinExtras import QWinTaskbarButton
+
     class WindowsTaskbarProgress(WindowsTaskbarProgressDummy):
         __single_instance = None
 
