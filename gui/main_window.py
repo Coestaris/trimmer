@@ -30,6 +30,7 @@ from gui.icons import render_svg, AUDIO_FILTER_ICON, VIDEO_FILTER_ICON, \
     ADD_DIRECTORY_ICON, REMOVE_ICON, REMOVE_ALL_ICON, KEEP_ALL_ICON, \
     KEEP_NONE_ICON, BATCH_ENCODING_OPTIONS_ICON, PROCESS_ICON, \
     BATCH_TITLE_TOOL_ICON, SERIES_RENAME_TOOL_ICON
+from gui.remux_tool_dialog import RemuxTool
 from gui.series_tool_dialog import SeriesTool
 from gui.windows_taskbar_progress import WindowsTaskbarProgress
 from track import Track, AttachmentTrack
@@ -375,6 +376,12 @@ class MainWindow(QtWidgets.QMainWindow):
         logger.info('Series tool')
         dialog = SeriesTool()
         dialog.exec_()
+
+    def remux_tool(self):
+        logger.info('Remux tool')
+        dialog = RemuxTool(parent=self)
+        dialog.exec_()
+        dialog.deleteLater()
 
     def open_files(self, list: list[str]):
         # Notify user that processing is going
@@ -814,6 +821,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
             toolbar.addAction(render_svg(BACKUP_TOOL_ICON, 32, Colors.get_icon_color()), 'Backup\ntool', lambda: self.backup_tool())
             toolbar.addAction(render_svg(SERIES_RENAME_TOOL_ICON, 32, Colors.get_icon_color()), 'Series rename\ntool', lambda: self.series_tool())
+            toolbar.addAction(render_svg(PROCESS_ICON, 32, Colors.get_icon_color()), 'Remux\ntool', lambda: self.remux_tool())
 
             files_tab_layout.addWidget(toolbar)
 

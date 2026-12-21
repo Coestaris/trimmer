@@ -51,3 +51,16 @@ python3 -m venv .venv
 2. Download and install `ffmpeg` utility from the official website
 3. Download the utility from the repository: https://github.com/Coestaris/trimmer/archive/refs/heads/main.zip
 4. Run the `trimmer.bat` file. Note that the first run may take some time to install the dependencies
+
+### Remux tool
+
+Open the **Remux tool** from the main window toolbar, run `remux.bat` on Windows, or launch it directly:
+
+```bash
+uv run __main__.py --remux-tool
+```
+
+Add or drag in MKV files, select the video, audio, subtitle and attachment tracks to include,
+choose the chapter source and an output MKV filename, and click **Remux**.
+All selected streams are copied into a single file without re-encoding. The streams retain their
+metadata and the original source files are preserved. Tracks are multiplexed together on the same timeline.

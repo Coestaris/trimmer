@@ -18,6 +18,7 @@ from gui.backup_tool_dialog import BackupTool
 from gui.colors import Colors
 from gui.icons import render_svg, APP_ICON
 from gui.main_window import MainWindow
+from gui.remux_tool_dialog import RemuxTool
 from gui.series_tool_dialog import SeriesTool
 
 
@@ -57,7 +58,7 @@ def setup_logging(args):
     handler.setFormatter(logging.Formatter(get_format_string(not args.colorless, args.log == "debug")))
     logging.getLogger().addHandler(handler)
 
-def run_gui(backup_tool: bool, series_tool: bool, start_files: List[str]) -> int:
+def run_gui(backup_tool: bool, series_tool: bool, start_files: List[str], remux_tool: bool = False) -> int:
     app = QtWidgets.QApplication([])
     Colors.set_dark_mode(app.palette().window().color().value() <
                          app.palette().windowText().color().value())
@@ -67,6 +68,8 @@ def run_gui(backup_tool: bool, series_tool: bool, start_files: List[str]) -> int
         gui = BackupTool(start_files)
     elif series_tool:
         gui = SeriesTool(start_files)
+    elif remux_tool:
+        gui = RemuxTool(start_files)
     else:
         gui = MainWindow(start_files)
 
@@ -84,6 +87,7 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--backup-tool", action="store_true", help="Run backup tool without Main Window")
     group.add_argument("--series-tool", action="store_true", help="Run series tool without Main Window")
+    group.add_argument("--remux-tool", action="store_true", help="Run remux tool without Main Window")
     parser.add_argument("input", help="Path to the input files", nargs="*", action="append", default=[])
     args = parser.parse_args()
 
@@ -95,7 +99,7 @@ def main():
 
     logging.info("Trimmer. Version: %s", __version__)
 
-    return run_gui(args.backup_tool, args.series_tool, args.input)
+    return run_gui(args.backup_tool, args.series_tool, args.input, args.remux_tool)
 
 if __name__ == '__main__':
     exit(main())
