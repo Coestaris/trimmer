@@ -3,7 +3,7 @@ import os
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
-from utils import run
+from utils import run_with_separate_output
 
 
 @dataclass
@@ -16,18 +16,18 @@ class RemuxInput:
 
 def probe_remux_input(ffprobe: str, path: str) -> RemuxInput:
     path = os.path.abspath(path)
-    if not os.path.isfile(path) or not path.lower().endswith('.mkv'):
-        raise ValueError(f'Expected an MKV file: {path}')
+    if not os.path.isfile(path):
+        raise ValueError(f'Expected a file: {path}')
 
-    code, output = run([ffprobe, '-v', 'error', '-show_streams', '-show_format',
-                        '-show_chapters', '-of', 'json', path])
+    code, stdout, stderr = run_with_separate_output([
+        ffprobe, '-v', 'error', '-show_streams', '-show_format', '-show_chapters', '-of', 'json', path,
+    ])
     if code != 0:
-        raise ValueError(f'Unable to read {path}: {output.strip()}')
+        details = stderr.strip() or stdout.strip() or f'FFprobe exited with code {code}.'
+        raise ValueError(f'Unable to read {path}: {details}')
 
-    data = json.loads(output)
+    data = json.loads(stdout)
     file_format = data.get('format', {})
-    if 'matroska' not in file_format.get('format_name', '').split(','):
-        raise ValueError(f'File is not a Matroska container: {path}')
     streams = data.get('streams', [])
     if not streams:
         raise ValueError(f'No streams found in {path}')
@@ -41,7 +41,8 @@ def probe_remux_input(ffprobe: str, path: str) -> RemuxInput:
 
 
 def build_remux_args(inputs: List[RemuxInput], selected: Dict[str, List[int]],
-                     chapter_source: Optional[str], output: str) -> Tuple[List[str], float]:
+                     chapter_source: Optional[str], output: str,
+                     muxer: Optional[str] = None) -> Tuple[List[str], float]:
     """Map selected streams by their absolute input stream indexes."""
     sources = [source for source in inputs
                if selected.get(source.path) or source.path == chapter_source]
@@ -70,8 +71,10 @@ def build_remux_args(inputs: List[RemuxInput], selected: Dict[str, List[int]],
     # Use the first selected input for global tags and let the user choose a chapter source.
     metadata_source = input_indexes[mapped_streams[0][0].path]
     chapter_index = input_indexes.get(chapter_source, -1)
-    args.extend(['-map_metadata', str(metadata_source), '-map_chapters', str(chapter_index),
-                 '-c', 'copy', '-f', 'matroska', output])
+    args.extend(['-map_metadata', str(metadata_source), '-map_chapters', str(chapter_index), '-c', 'copy'])
+    if muxer:
+        args.extend(['-f', muxer])
+    args.append(output)
 
     duration = max((source.duration for source in sources if selected.get(source.path)), default=0)
     return args, duration

@@ -401,15 +401,10 @@ class MainWindow(QtWidgets.QMainWindow):
         dialog = QtWidgets.QFileDialog()
         dialog.setFileMode(QtWidgets.QFileDialog.ExistingFiles)
 
-        filter = ''
-        for extension, description in SUPPORTED_CONTAINERS:
-            filter += f'{description} (*{extension});;'
-        # Any video file
-        filter += 'All video files (' + ' '.join([f'*{extension} ' for extension, _ in SUPPORTED_CONTAINERS]) + ')' + ';;'
-        # Any file
-        filter += 'All files (*)'
-
-        dialog.setNameFilter(filter)
+        filters = [f'{container.description} (*.{container.ext})' for container in SUPPORTED_CONTAINERS]
+        video_patterns = ' '.join(f'*.{container.ext}' for container in SUPPORTED_CONTAINERS)
+        filters.extend([f'All video files ({video_patterns})', 'All files (*)'])
+        dialog.setNameFilters(filters)
         if dialog.exec_():
             files = dialog.selectedFiles()
             self.open_files(files)

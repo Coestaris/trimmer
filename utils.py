@@ -19,7 +19,7 @@ from result import Result, Err, Ok
 
 logger = logging.getLogger(__name__)
 
-def run(args: List[str]) -> Tuple[int, str]:
+def run_with_separate_output(args: List[str]) -> Tuple[int, str, str]:
     logger.debug('Running command: [%s]', ' '.join(args))
     process = subprocess.Popen(args,
                            stdout=subprocess.PIPE,
@@ -28,9 +28,12 @@ def run(args: List[str]) -> Tuple[int, str]:
                            creationflags=subprocess.CREATE_NO_WINDOW if platform.system() == 'Windows' else 0,
                            encoding='utf-8')
     stdout, stderr = process.communicate()
-    output = stdout + stderr
-    logger.debug('code: %d, output: [%s]', process.returncode, output)
-    return process.returncode, output
+    logger.debug('code: %d, stdout: [%s], stderr: [%s]', process.returncode, stdout, stderr)
+    return process.returncode, stdout, stderr
+
+def run(args: List[str]) -> Tuple[int, str]:
+    code, stdout, stderr = run_with_separate_output(args)
+    return code, stdout + stderr
 
 def find_ffmpeg() -> Result[str, str]:
     ffmpeg = shutil.which('ffmpeg')

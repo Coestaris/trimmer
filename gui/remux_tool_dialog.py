@@ -81,13 +81,18 @@ class RemuxTool(QtWidgets.QDialog):
 
         output_layout = QtWidgets.QHBoxLayout()
         self.output_path = QtWidgets.QLineEdit()
-        self.output_path.setPlaceholderText('Choose an output MKV file')
+        self.output_path.setPlaceholderText('Choose an output video file')
         self.output_path.textChanged.connect(self.update_controls)
         output_layout.addWidget(self.output_path, 1)
         self.browse_button = QtWidgets.QPushButton('Browse…')
         self.browse_button.clicked.connect(self.browse_output)
         output_layout.addWidget(self.browse_button)
         form.addRow('Output file', output_layout)
+
+        self.output_muxer = QtWidgets.QLineEdit()
+        self.output_muxer.setPlaceholderText('Auto (use filename extension)')
+        self.output_muxer.setToolTip('Optional FFmpeg muxer name, such as mxf_opatom.')
+        form.addRow('Output format', self.output_muxer)
         layout.addLayout(form)
 
         self.progress = QtWidgets.QProgressBar()
@@ -96,7 +101,7 @@ class RemuxTool(QtWidgets.QDialog):
         layout.addWidget(self.progress)
 
         bottom = QtWidgets.QHBoxLayout()
-        self.status = QtWidgets.QLabel('Add MKV files or drop them here.')
+        self.status = QtWidgets.QLabel('Add video files or drop them here.')
         self.status.setWordWrap(True)
         bottom.addWidget(self.status, 1)
         self.remux_button = QtWidgets.QPushButton(render_svg(PROCESS_ICON, 24, Colors.get_icon_color()), 'Remux')
@@ -121,7 +126,10 @@ class RemuxTool(QtWidgets.QDialog):
             event.acceptProposedAction()
 
     def add_files(self):
-        paths, _ = QtWidgets.QFileDialog.getOpenFileNames(self, 'Add MKV files', '', 'Matroska files (*.mkv *.MKV)')
+        paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
+            self, 'Add video files', '',
+            'Common video files (*.mkv *.mp4 *.mov *.avi *.webm *.ts *.m2ts *.mpg *.mpeg *.flv *.wmv *.mxf)'
+            ';;All files (*)')
         self.open_files(paths)
 
     @staticmethod
@@ -171,32 +179,42 @@ class RemuxTool(QtWidgets.QDialog):
         font = root.font(0)
         font.setBold(True)
         root.setFont(0, font)
-        root.setText(5, pretty_duration(source.duration) if math.isfinite(source.duration) else 'unknown')
+        source_details = [pretty_duration(source.duration) if math.isfinite(source.duration) else 'unknown']
         colors = Colors.get_type_colors()
         track_types = {'video': VideoTrack, 'audio': AudioTrack, 'subtitle': SubtitleTrack,
                        'attachment': AttachmentTrack}
         for stream in source.streams:
             kind = stream.get('codec_type', 'unknown')
             tags = {key.lower(): value for key, value in stream.get('tags', {}).items()}
+            dispositions = stream.get('disposition', {})
+            cover_art = dispositions.get('attached_pic')
+            width, height = stream.get('width'), stream.get('height')
+            if cover_art and not (width and height):
+                filename = tags.get('filename') or 'cover art'
+                source_details.append(f'Skipped unreadable {filename}')
+                continue
+
             details = []
-            if stream.get('width') and stream.get('height'):
-                details.append(f'{stream["width"]} × {stream["height"]}')
+            if width and height:
+                details.append(f'{width} × {height}')
             if stream.get('channels'):
                 channels = stream['channels']
                 details.append(f'{channels} {"channel" if channels == 1 else "channels"}')
             if kind == 'attachment' and tags.get('mimetype'):
                 details.append(tags['mimetype'])
-            details.extend(name for name, enabled in stream.get('disposition', {}).items() if enabled)
+            details.extend(name for name, enabled in dispositions.items() if enabled and name != 'attached_pic')
             item = QtWidgets.QTreeWidgetItem(root, [
-                f'#{stream["index"]}', kind.capitalize(), stream.get('codec_name', 'unknown'),
+                f'#{stream["index"]}', 'Cover art' if cover_art else kind.capitalize(), stream.get('codec_name', 'unknown'),
                 tags.get('language', 'und'), tags.get('filename') or tags.get('title', ''),
                 ', '.join(details),
             ])
             item.setData(0, QtCore.Qt.UserRole, stream['index'])
             item.setFlags(item.flags() | QtCore.Qt.ItemIsUserCheckable)
             item.setCheckState(0, QtCore.Qt.Checked)
-            if kind in track_types:
-                item.setBackground(1, QtGui.QColor(colors[track_types[kind]]))
+            track_type = AttachmentTrack if cover_art else track_types.get(kind)
+            if track_type:
+                item.setBackground(1, QtGui.QColor(colors[track_type]))
+        root.setText(5, ' · '.join(source_details))
         root.setExpanded(True)
 
     def update_chapters(self):
@@ -226,14 +244,14 @@ class RemuxTool(QtWidgets.QDialog):
         busy = self.job is not None
         selected = self.selected_streams()
         count = sum(len(indexes) for indexes in selected.values())
-        total = sum(len(source.streams) for source in self.inputs)
+        total = sum(self.tracks.topLevelItem(index).childCount() for index in range(len(self.inputs)))
         self.summary.setText(f'{len(self.inputs)} files · {count} of {total} tracks selected')
         available = bool(getattr(self, 'ffmpeg', None) and getattr(self, 'ffprobe', None))
         self.add_action.setEnabled(not busy and available)
         self.remove_action.setEnabled(not busy and bool(self.tracks.selectedItems()))
         for action in (self.remove_all_action, self.keep_all_action, self.keep_none_action):
             action.setEnabled(not busy and bool(self.inputs))
-        for widget in (self.tracks, self.chapters, self.output_path, self.browse_button):
+        for widget in (self.tracks, self.chapters, self.output_path, self.browse_button, self.output_muxer):
             widget.setEnabled(not busy)
         self.remux_button.setEnabled(not busy and available and count > 0 and bool(self.output_path.text().strip()))
         self.cancel_button.setEnabled(busy)
@@ -265,10 +283,10 @@ class RemuxTool(QtWidgets.QDialog):
 
     def browse_output(self):
         output, _ = QtWidgets.QFileDialog.getSaveFileName(
-            self, 'Save remuxed MKV', self.output_path.text(), 'Matroska files (*.mkv)',
+            self, 'Save remuxed video', self.output_path.text(), 'All files (*)',
             options=QtWidgets.QFileDialog.DontConfirmOverwrite)
         if output:
-            if not output.lower().endswith('.mkv'):
+            if not os.path.splitext(output)[1] and not self.output_muxer.text().strip():
                 output += '.mkv'
             self.output_path.setText(output)
 
@@ -277,13 +295,12 @@ class RemuxTool(QtWidgets.QDialog):
             return
         output = os.path.abspath(self.output_path.text().strip())
         try:
-            if not output.lower().endswith('.mkv'):
-                raise ValueError('Choose an output filename ending in .mkv.')
             if any(self.same_path(output, source.path) for source in self.inputs):
                 raise ValueError('The output file must be different from every source file.')
             # Validate the stream selection before requesting overwrite confirmation.
             selected = self.selected_streams()
-            args, duration = build_remux_args(self.inputs, selected, self.chapters.currentData(), output)
+            muxer = self.output_muxer.text().strip()
+            args, duration = build_remux_args(self.inputs, selected, self.chapters.currentData(), output, muxer)
             overwrite = os.path.lexists(output)
             if overwrite:
                 if not os.path.isfile(output):
@@ -293,20 +310,22 @@ class RemuxTool(QtWidgets.QDialog):
                                                         QtWidgets.QMessageBox.No)
                 if answer != QtWidgets.QMessageBox.Yes:
                     return
-            fd, temporary = tempfile.mkstemp(prefix='.trimmer-', suffix='.mkv', dir=os.path.dirname(output))
-            os.close(fd)
+            # Keep the output basename for format detection and stage any sidecar files here as well.
+            temporary_dir = tempfile.TemporaryDirectory(prefix='.trimmer-', dir=os.path.dirname(output))
         except (OSError, ValueError) as error:
             QtWidgets.QMessageBox.warning(self, 'Unable to remux', str(error))
             return
 
         self.output = output
-        self.temporary = temporary
+        self.temporary_dir = temporary_dir
+        self.temporary = os.path.join(temporary_dir.name, os.path.basename(output))
         self.overwrite = overwrite
         self.duration = duration if math.isfinite(duration) else 0
         self.cancelled = False
         self.progress_buffer = b''
+        self.progress_report = {}
         self.error_output = ''
-        args[-1] = temporary
+        args[-1] = self.temporary
 
         self.job = QtCore.QProcess(self)
         self.job.readyReadStandardOutput.connect(self.read_progress)
@@ -314,6 +333,7 @@ class RemuxTool(QtWidgets.QDialog):
         self.job.finished.connect(self.job_finished)
         self.job.errorOccurred.connect(self.process_error)
         self.progress.setRange(0, 100 if self.duration > 0 else 0)
+        self.progress.setFormat('%p%')
         self.progress.setValue(0)
         self.status.setText('Remuxing selected tracks…')
         self.update_controls()
@@ -325,13 +345,39 @@ class RemuxTool(QtWidgets.QDialog):
         lines = self.progress_buffer.split(b'\n')
         self.progress_buffer = lines.pop()
         for line in lines:
-            key, _, value = line.strip().partition(b'=')
-            if key == b'out_time_us' and self.duration > 0:
-                try:
-                    percentage = int(int(value) / 1_000_000 / self.duration * 100)
-                except ValueError:
-                    continue
+            key, _, value = line.decode('ascii', errors='replace').strip().partition('=')
+            value = value.strip()
+            if key == 'progress':
+                self.update_progress(self.progress_report)
+                self.progress_report.clear()
+            elif value and value != 'N/A':
+                self.progress_report[key] = value
+
+    def update_progress(self, report):
+        if self.duration > 0:
+            try:
+                percentage = int(int(report.get('out_time_us', '')) / 1_000_000 / self.duration * 100)
+            except ValueError:
+                pass
+            else:
                 self.progress.setValue(max(self.progress.value(), min(99, percentage)))
+
+        fps = report.get('fps')
+        speed = report.get('speed')
+        details = []
+        if fps is not None:
+            fps_text = f'FPS: {fps}'
+            if speed is not None:
+                fps_text += f' ({speed} of realtime)'
+            details.append(fps_text)
+        elif speed is not None:
+            details.append(f'{speed} of realtime')
+        if (frame := report.get('frame')) is not None:
+            details.append(f'{frame} frames processed')
+
+        self.progress.setFormat(' · '.join(['%p%', *details]))
+        if self.duration <= 0 and details and not self.cancelled:
+            self.status.setText(' · '.join(details))
 
     def read_error(self):
         self.error_output += bytes(self.job.readAllStandardError()).decode('utf-8', errors='replace')
@@ -342,6 +388,7 @@ class RemuxTool(QtWidgets.QDialog):
             self.finish_remux(False, self.job.errorString())
 
     def job_finished(self, exit_code, exit_status):
+        self.read_progress()
         self.read_error()
         success = exit_status == QtCore.QProcess.NormalExit and exit_code == 0
         self.finish_remux(success, self.error_output.strip() or f'FFmpeg exited with code {exit_code}.')
@@ -351,25 +398,29 @@ class RemuxTool(QtWidgets.QDialog):
             success = False
         if success:
             try:
+                if (os.listdir(self.temporary_dir.name) != [os.path.basename(self.output)]
+                        or not os.path.isfile(self.temporary)):
+                    raise ValueError('The selected format must produce a single output file.')
                 if not self.overwrite and os.path.lexists(self.output):
                     raise FileExistsError(f'Output file already exists: {self.output}')
                 os.replace(self.temporary, self.output)
-            except OSError as exception:
+            except (OSError, ValueError) as exception:
                 success = False
                 error = str(exception)
 
-        if not success:
-            try:
-                os.unlink(self.temporary)
-            except FileNotFoundError:
-                pass
-            except OSError as exception:
-                error += f'\nUnable to remove temporary file: {exception}'
+        try:
+            self.temporary_dir.cleanup()
+        except OSError as exception:
+            logger.warning('Unable to remove temporary directory %s: %s', self.temporary_dir.name, exception)
+            if not success:
+                error += f'\nUnable to remove temporary files: {exception}'
                 self.cancelled = False
 
         self.job.deleteLater()
         self.job = None
         self.progress.setRange(0, 100)
+        if not success:
+            self.progress.setFormat('%p%')
         self.progress.setValue(100 if success else 0)
         self.update_controls()
         if success:

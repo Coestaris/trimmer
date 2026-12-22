@@ -60,7 +60,11 @@ Open the **Remux tool** from the main window toolbar, run `remux.bat` on Windows
 uv run __main__.py --remux-tool
 ```
 
-Add or drag in MKV files, select the video, audio, subtitle and attachment tracks to include,
-choose the chapter source and an output MKV filename, and click **Remux**.
-All selected streams are copied into a single file without re-encoding. The streams retain their
-metadata and the original source files are preserved. Tracks are multiplexed together on the same timeline.
+Add or drag in media files that FFmpeg can read. Select the tracks and chapter source, then
+enter an output filename with the extension of the desired container, such as `.mp4`, `.mkv` or
+`.webm`. For a format that needs to be specified explicitly, enter its FFmpeg muxer name in
+**Output format**. Run `ffmpeg -muxers` to see the muxers available in your installation.
+
+Click **Remux** to copy the selected streams into a single file on the same timeline. The output
+container must support the selected tracks and codecs for stream copying. Metadata and chapter
+support varies by container. The source files are preserved.
